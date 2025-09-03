@@ -2,16 +2,20 @@ import React, { useState } from "react";
 import "./App.css";
 
 // Reusable rating bar with selectable balls
-const RatingBar = ({ name, value, onChange, max = 5 }) => {
+const RatingBar = ({ name, value, onChange, max = 5, disabled = false }) => {
   return (
-    <div className="rating-bar">
+    <div className={`rating-bar ${disabled ? "disabled" : ""}`}>
       {[...Array(max + 1).keys()].map((i) => {
         if (i === 0) return null; // skip 0 circle
         return (
           <span
             key={i}
-            className={`circle ${i <= value ? "active" : ""}`}
-            onClick={() => onChange({ target: { name, value: i } })}
+            className={`circle ${i <= value ? "active" : ""} ${
+              disabled ? "muted" : ""
+            }`}
+            onClick={() =>
+              !disabled && onChange({ target: { name, value: i } })
+            }
           >
             ●
           </span>
@@ -42,12 +46,13 @@ function App() {
   });
 
   const [prediction, setPrediction] = useState(null);
+  const [loading, setLoading] = useState(false);
 
   const handleChange = (e) => {
     setFormData({ ...formData, [e.target.name]: e.target.value });
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
 
     const age = parseInt(formData.age, 10);
@@ -61,8 +66,11 @@ function App() {
       normalizedCGPA = parseFloat(formData.cgpa) / parseFloat(formData.outOf);
     }
 
+    // Reset job-related fields if no job
     const jobSatisfaction =
       formData.jobStatus === "Yes" ? formData.jobSatisfaction : 0;
+    const workPressure =
+      formData.jobStatus === "Yes" ? formData.workPressure : 0;
 
     let workHoursValue = formData.workHours === "12+" ? 12 : formData.workHours;
 
@@ -71,7 +79,7 @@ function App() {
       age,
       jobStatus: formData.jobStatus === "Yes" ? 1 : 0,
       academicPressure: parseInt(formData.academicPressure, 10),
-      workPressure: parseInt(formData.workPressure, 10),
+      workPressure: parseInt(workPressure, 10),
       cgpa: normalizedCGPA,
       studySatisfaction: parseInt(formData.studySatisfaction, 10),
       jobSatisfaction: parseInt(jobSatisfaction, 10),
@@ -86,17 +94,35 @@ function App() {
 
     console.log("Sending to API /api/predict (POST):", payload);
 
-    // Fake API
-    setPrediction(Math.random() > 0.5 ? "Has Depression" : "No Depression");
+    try {
+      setLoading(true);
+      setPrediction(null);
+
+      const res = await fetch("/api/predict", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+
+      if (!res.ok) {
+        throw new Error("API request failed");
+      }
+
+      const data = await res.json();
+      setPrediction(data.prediction || "No result received");
+    } catch (err) {
+      console.error(err);
+      setPrediction("Error: Could not get prediction");
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
     <div className="page">
       <div className="container">
         <h1 className="title">Student Depression Prediction</h1>
-        <p className="subtitle">
-          Please answer the questions honestly.
-        </p>
+        <p className="subtitle">Please answer the questions honestly.</p>
 
         <form onSubmit={handleSubmit} className="card">
           <label>
@@ -153,8 +179,11 @@ function App() {
             Work Pressure:
             <RatingBar
               name="workPressure"
-              value={formData.workPressure}
+              value={
+                formData.jobStatus === "Yes" ? formData.workPressure : 0
+              }
               onChange={handleChange}
+              disabled={formData.jobStatus !== "Yes"}
             />
           </label>
 
@@ -201,6 +230,7 @@ function App() {
                 formData.jobStatus === "Yes" ? formData.jobSatisfaction : 0
               }
               onChange={handleChange}
+              disabled={formData.jobStatus !== "Yes"}
             />
           </label>
 
@@ -328,8 +358,8 @@ function App() {
             </select>
           </label>
 
-          <button className="btn" type="submit">
-            Predict
+          <button className="btn" type="submit" disabled={loading}>
+            {loading ? "Predicting..." : "Predict"}
           </button>
         </form>
 
